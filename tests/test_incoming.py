@@ -66,6 +66,9 @@ app.nodes.touch_contact({"public_key": "bb" * 32, "adv_name": "OnWifi", "type": 
 app.nodes.touch_contact({"public_key": "aa" * 32, "adv_name": "OnMain", "type": 2, "adv_lat": 49.1, "adv_lon": -122.8}, via="wifi 1")
 hb = app.nodes.heard_by()
 ok("the node memory knows which of your nodes heard each node", hb["aa" * 32] == {"main", "wifi 1"} and hb["bb" * 32] == {"wifi 1"}, hb)
+ok("'on the radio' counts the main radio only: a contact only an extra node has isn't (it showed '700/350 on radio')",
+   app.nodes.stats()["on_radio"] == 1 and not app.nodes.find_by_prefix("bb" * 32)["on_radio"] and app.nodes.find_by_prefix("aa" * 32)["on_radio"],
+   app.nodes.stats())
 app.settings["extra_nodes"] = [{"label": "wifi 1", "mode": "tcp", "host": "192.168.1.39", "tcp_port": 5000, "enabled": True}]
 app.main_freq = 909.0
 from gui_map import MapWindow

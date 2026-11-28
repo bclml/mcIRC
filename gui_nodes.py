@@ -79,11 +79,14 @@ class NodeStore:
         if not key: return
         lat, lon = float(c.get("adv_lat") or 0), float(c.get("adv_lon") or 0)
         with self.lock:
-            row = self.db.execute("SELECT lat, lon, first_seen FROM nodes WHERE public_key=?", (key,)).fetchone()
+            row = self.db.execute("SELECT lat, lon, first_seen, on_radio FROM nodes WHERE public_key=?", (key,)).fetchone()
             if row and not (lat or lon): lat, lon = row["lat"], row["lon"]
-            self.db.execute("INSERT OR REPLACE INTO nodes VALUES (?,?,?,?,?,?,?,?,?,1)",
+            # 'on_radio' means the MAIN radio's contact list: a contact an extra node has keeps what it was (counting those too showed
+            # '700/350 on radio' with two nodes)
+            on_main = 1 if via == "main" else (int(row["on_radio"] or 0) if row else 0)
+            self.db.execute("INSERT OR REPLACE INTO nodes VALUES (?,?,?,?,?,?,?,?,?,?)",
                             (key, c.get("adv_name") or key[:8], int(c.get("type") or 0), lat, lon, row["first_seen"] if row else now, now,
-                             int(c.get("last_advert") or 0), int(c.get("lastmod") or 0)))
+                             int(c.get("last_advert") or 0), int(c.get("lastmod") or 0), on_main))
             self._heard([key], via, now)
             self.db.commit()
 

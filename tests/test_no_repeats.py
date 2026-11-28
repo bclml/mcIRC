@@ -54,5 +54,28 @@ ok("...and shown once in the window", sum("Forks" in l for l in a.api.lines) == 
 a._checked(([("Sea to Sky", q(211, "Sea to Sky"))], []))
 ok("...and not again at the next check from another area", [x.id for x in a.queue] == ["usgs:uw1", "usgs:uw2"])
 
+# a source that is down is said once, not every check for every area - and once more when it answers again
+E = ["disasters for Lower Mainland: HTTPSConnectionPool(host='www.gdacs.org', port=443): Read timed out. (read timeout=20)",
+     "disasters for Vancouver Island: 503 Server Error: Service Unavailable for url: https://www.gdacs.org/gdacsapi/api/x",
+     "disasters for Sunshine Coast: HTTPSConnectionPool(host='www.gdacs.org', port=443): Read timed out. (read timeout=20)",
+     "weather for Lower Mainland: HTTPSConnectionPool(host='weather.gc.ca', port=443): Max retries exceeded (Failed to resolve)"]
+ok("one source per service, whatever the area, with a short reason", area.failing_sources(E) ==
+   {"natural disasters (GDACS)": "it didn't answer in time", "weather warnings": "no connection"}, area.failing_sources(E))
+logged = []
+a.api.log = lambda text, level="info": logged.append((level, text))
+a.failing = {}
+a.report_failing(E)
+ok("first check with GDACS down: one line for it (not one per area)", [l for l in logged if "GDACS" in l[1]] ==
+   [("warn", "Area alerts: couldn't read natural disasters (GDACS) (it didn't answer in time). It keeps trying at every check and says so here when it answers again.")], logged)
+logged.clear()
+for _ in range(5): a.report_failing(E)
+ok("...the next checks while it is still down: nothing more", logged == [], logged)
+a.report_failing(E[3:])
+ok("GDACS answers again: said once", logged == [("info", "Area alerts: natural disasters (GDACS) is answering again.")], logged)
+logged.clear(); a.report_failing([])
+ok("...and the weather source too, when it does", logged == [("info", "Area alerts: weather warnings is answering again.")], logged)
+logged.clear(); a._checked(([], E[:1]))
+ok("a whole check with a failing source reports it the same way", logged and "GDACS" in logged[0][1], logged)
+
 print("\nALL PASSED" if not fails else f"\n{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

@@ -52,6 +52,26 @@ def wording(text):
     return " ".join(w for w in words if w not in FILLER)
 
 
+SOURCE_NAMES = {"disasters": "natural disasters (GDACS)", "quakes": "earthquakes (USGS)", "tsunami": "tsunami warnings (NOAA)",
+                "weather": "weather warnings", "emergency": "public emergency alerts", "ferries": "BC Ferries"}
+
+
+def failing_sources(errors):
+    """This check's errors -> {source: short reason}: 'disasters for Lower Mainland: <why>' and the same for every other area are one
+    source ('natural disasters (GDACS)'), so a service that is down is reported once, not once per area at every check."""
+    out = {}
+    for e in errors:
+        head, _, why = e.partition(": ")
+        name = re.sub(r" for .*$", "", head)                    # (the area doesn't matter: the service is down for all of them)
+        name = SOURCE_NAMES.get(name, name)
+        w = why.lower()
+        reason = ("it didn't answer in time" if "timed out" in w or "timeout" in w else
+                  "503 Service Unavailable" if "503" in w else
+                  "no connection" if "connection" in w or "resolve" in w or "unreachable" in w else why.strip()[:100])
+        out.setdefault(name, reason)
+    return out
+
+
 def one_per_event(found):
     """The same event found for several of your areas (one earthquake: '80 km from Vancouver Island', '170 km from Lower Mainland', ...)
     -> once, for the nearest area; the order stays that of the first sighting."""
@@ -77,7 +97,7 @@ def _chan_field(parent, var, width=24, **options):
 class Addon(WeatherCmds, Extras, AddonBase):
     KINDS, DEFAULT_ON, WINDOW = KINDS, DEFAULT_ON, WINDOW
     title = "Area alerts"
-    version = "2.1.3"
+    version = "2.1.4"
     author = "mcIRC"
     description = ("Natural disasters, earthquakes, tsunamis, weather warnings, public emergency alerts (Canada, US), public transit alerts, road closures and BC Ferries "
                    "for the areas you choose anywhere in the world (country, region, area), plus 'route <address>' by private message and daily forecasts "
@@ -90,6 +110,7 @@ class Addon(WeatherCmds, Extras, AddonBase):
         self.busy, self.last_check, self.queue, self.sent_times = False, 0.0, [], []
         self.source_of = {}                                 # alert id -> 'transit:<feed id>' / 'drivebc' / '511:<site>' (its own channel)
         self.current = []                                   # [(where, Alert)] from the last check
+        self.failing = {}                                   # source -> why, for the sources that couldn't be read at the last check
         self.quiet_next = True                              # the first check (after starting, switching on, new areas ...) only shows
         self.was_on, self.unloaded = self.api.get("enabled", False), False
         self.api.add_menu_item("Check now", lambda: self.check(force=True))
@@ -173,7 +194,7 @@ class Addon(WeatherCmds, Extras, AddonBase):
         if isinstance(r, Exception): return self.api.log(f"Area alerts: check failed: {r}", "warn")
         found, errors = r
         found = one_per_event(found)                            # one quake near several of your areas: one alert, not one per area
-        for e in errors[:3]: self.api.log(f"Area alerts: couldn't read {e}", "warn")
+        self.report_failing(errors)
         self.current = found
         now = time.time()
         seen = self.api.get("seen", {})
@@ -193,6 +214,16 @@ class Addon(WeatherCmds, Extras, AddonBase):
         self.api.set("seen", {i: t for t, i in keep})
         if not show_only: self.quiet_next = False
         self.drain()
+
+    def report_failing(self, errors):
+        """A source that can't be read is said once in Status - not every 5 minutes for every area - and once more when it answers again."""
+        now, before = failing_sources(errors), getattr(self, "failing", {})       # (before: {} if on_load hasn't set it)
+        for name, why in now.items():
+            if name not in before:
+                self.api.log(f"Area alerts: couldn't read {name} ({why}). It keeps trying at every check and says so here when it answers again.", "warn")
+        for name in [n for n in before if n not in now]:
+            self.api.log(f"Area alerts: {name} is answering again.", "info")
+        self.failing = now
 
     def drain(self):
         """Broadcast what is waiting: at most one every GAP seconds and PER_HOUR an hour."""

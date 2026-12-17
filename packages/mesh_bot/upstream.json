@@ -1,6 +1,6 @@
 {
   "repo": "agessaman/meshcore-bot",
-  "ref": "9959ac8d72d2d9a8ee4d861ecfb8258f5b7839b3",
-  "release": "v1.3.0",
+  "ref": "2960b3ac426883a12073c46ae40425fc52a09e5a",
+  "release": "v1.3.1",
   "note": "mesh_bot ports these meshcore-bot commands: ping, hello, path, prefix, multitest, stats, sports, version, greeter. A new upstream version means checking them for changes worth porting."
 }

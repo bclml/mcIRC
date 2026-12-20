@@ -1,0 +1,11 @@
+{
+  "name": "gotmaple_bridge",
+  "title": "GotMaple.ca bridge",
+  "version": "1.0.0",
+  "description": "Your node as a host on gotmaple.ca's MeshCore backbone: what your radio hears goes up, and packets from the other hosts' meshes on the same radio settings come back for your radio to send out (a separate switch, at most 20 a minute). Needs a host key from the MeshCore tab on gotmaple.ca and pip install websocket-client. Off until you switch it on.",
+  "requires": ["websocket-client"],
+  "files": {
+    "gotmaple_bridge.py": "addons/gotmaple_bridge.py",
+    "gmbridge_core.py": "gmbridge_core.py"
+  }
+}

@@ -52,6 +52,7 @@ uv.lock.bak
 /chact_*.py
 /wdmap_*.py
 /rptmgr_*.py
+/gmbridge_*.py
 
 # Map tiles kept on this PC (gui_tiles.py)
 tile_cache/

@@ -121,6 +121,10 @@ async def run(a):
                     contact = mc.get_contact_by_key_prefix(key)
                 if contact is None: return out(event="sent", id=cid, ok=False, error="unknown destination (err_code_not_found)")
                 r = await mc.commands.send_msg(contact, str(c["text"]))
+            elif c.get("cmd") == "raw":             # a whole packet sent out unchanged (CMD_SEND_RAW_PACKET 0x41, priority 1) - addons' send_raw_packet
+                raw = bytes.fromhex(str(c.get("hex", "")))
+                if not raw or len(raw) > 174: return out(event="sent", id=cid, ok=False, error="not a packet the radio can send (1-174 bytes)")
+                r = await mc.commands.send(bytes([0x41, 1]) + raw, [EventType.OK, EventType.ERROR])
             else:
                 return out(event="sent", id=cid, ok=False, error="unknown command")
             ok = r is not None and r.type != EventType.ERROR

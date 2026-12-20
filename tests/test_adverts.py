@@ -28,7 +28,7 @@ open(os.path.join(stub, "meshcore", "__init__.py"), "w").write(textwrap.dedent('
     import asyncio, enum, sys
     class EventType(enum.Enum):
         CONTACTS = "contacts"; NEW_CONTACT = "new_contact"; ADVERTISEMENT = "advertisement"; RX_LOG_DATA = "rx_log_data"
-        MESSAGES_WAITING = "messages_waiting"; NO_MORE_MSGS = "no_more_messages"; ERROR = "error"; CHANNEL_MSG_RECV = "channel_message"
+        MESSAGES_WAITING = "messages_waiting"; NO_MORE_MSGS = "no_more_messages"; ERROR = "error"; CHANNEL_MSG_RECV = "channel_message"; OK = "ok"
     class Ev:
         def __init__(self, payload, type=None): self.payload = payload; self.type = type
     INBOX = [{"type": "CHAN", "channel_idx": 10, "text": "Ann: hello mesh", "path_len": 2, "SNR": 7.0, "sender_timestamp": 1}]
@@ -41,6 +41,8 @@ open(os.path.join(stub, "meshcore", "__init__.py"), "w").write(textwrap.dedent('
             print("STUB chan %d %s" % (idx, text), file=sys.stderr, flush=True); return Ev({}, EventType.CHANNEL_MSG_RECV)
         async def send_msg(self, contact, text):
             print("STUB msg %s %s" % (contact["public_key"][:6], text), file=sys.stderr, flush=True); return Ev({}, EventType.CHANNEL_MSG_RECV)
+        async def send(self, data, expected_events=None, timeout=None):
+            print("STUB raw %s" % data.hex(), file=sys.stderr, flush=True); return Ev({}, EventType.OK)
         async def get_contacts(self, lastmod=0):
             print("STUB get_contacts lastmod=%d" % lastmod, file=sys.stderr, flush=True)
             await self.mc.fire(EventType.CONTACTS, {"k1": {"public_key": "aa" * 32, "adv_name": "Catchup Node", "type": 2, "adv_lat": 49.1, "adv_lon": -123.1, "lastmod": 5}})
@@ -91,12 +93,15 @@ ok("--messages: what the node had waiting comes right after 'ready', and a new o
 
 # --commands: sends through the listener's own connection
 cmds_in = "\n".join(json.dumps(c) for c in ({"id": 1, "cmd": "chan", "idx": 3, "text": "hello chan"}, {"id": 2, "cmd": "msg", "to": "dddddd", "text": "hi dd"},
-                                             {"id": 3, "cmd": "msg", "to": "eeeeee", "text": "nobody"})) + "\n"
+                                             {"id": 3, "cmd": "msg", "to": "eeeeee", "text": "nobody"}, {"id": 4, "cmd": "raw", "hex": "1100aabbcc"},
+                                             {"id": 5, "cmd": "raw", "hex": "11" * 200})) + "\n"
 pc = subprocess.run([sys.executable, ga.HELPER, "--ble", "AA:BB", "--lastmod", "100", "--seconds", "4", "--commands"], input=cmds_in, capture_output=True,
                     text=True, env=env, timeout=30)
 sent = {e["id"]: e for e in (json.loads(l) for l in pc.stdout.splitlines() if l.startswith("{")) if e["event"] == "sent"}
 ok("--ble --commands: channel and private messages go out over the listener's connection, each answered", sent.get(1, {}).get("ok") and sent.get(2, {}).get("ok")
    and "STUB chan 3 hello chan" in pc.stderr and "STUB msg dddddd hi dd" in pc.stderr, (sent, pc.stderr[-300:]))
+ok("a raw packet goes out unchanged with CMD_SEND_RAW_PACKET (0x41, priority 1)", sent.get(4, {}).get("ok") and "STUB raw 41011100aabbcc" in pc.stderr, (sent.get(4), pc.stderr[-300:]))
+ok("...one longer than the radio can send is refused without asking the radio", sent.get(5, {}).get("ok") is False and "STUB raw 4101" + "11" * 200 not in pc.stderr)
 ok("...an unknown contact is reported as such (mcIRC then puts the contact back on the radio)", sent.get(3, {}).get("ok") is False
    and "err_code_not_found" in sent.get(3, {}).get("error", ""), sent.get(3))
 

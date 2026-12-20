@@ -349,6 +349,16 @@ class AddonAPI:
         """While on, on_packet() gets every packet the main radio hears whole ('packet', hex - as it went over the air), not only adverts."""
         wanted = self._app.__dict__.setdefault("raw_packets_wanted", set())
         (wanted.add if on else wanted.discard)(self.name)
+    def send_raw_packet(self, raw):
+        """TRANSMITS: the main radio sends this whole packet (bytes, 1-174, as heard over the air) out unchanged - for an addon that
+        relays packets between meshes.  Goes over mcIRC's listener connection (USB, Wi-Fi or Bluetooth with 'Listen between polls' on).
+        Blocks up to 20 s: call it from run_background.  -> True sent, False the radio refused it, None no open connection right now
+        (nothing sent).  Never queued or retried; the addon must have the user's go-ahead and keep its own rate limit."""
+        w = getattr(self._app, "adverts", None)
+        if w is None or not self._app.connected: return None
+        import meshcore_io as io
+        if io.HEALTH.is_down: return None
+        return w.send_raw(bytes(raw))
     def sign_with_node(self, data):
         """The main node signs `data` (bytes) with its own key - the private key never leaves the radio.  -> signature hex.
         Blocks for a few seconds and holds the radio: call it from run_background.  Needs a USB or Wi-Fi connection."""
@@ -635,7 +645,7 @@ import hashlib, json, shutil, time, zipfile
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATE_PATH = os.path.join(ADDON_DIR, ".installed.json")
 PROTECTED_ROOT = {"mcIRC.py", "meshcore_gui.py", "meshcore_io.py"}
-PIP_MODULES = {"paho-mqtt": "paho.mqtt", "requests": "requests", "gtfs-realtime-bindings": "google.transit", "pyserial": "serial", "tkintermapview": "tkintermapview"}
+PIP_MODULES = {"paho-mqtt": "paho.mqtt", "requests": "requests", "websocket-client": "websocket", "gtfs-realtime-bindings": "google.transit", "pyserial": "serial", "tkintermapview": "tkintermapview"}
 
 
 def vkey(version):
@@ -748,6 +758,39 @@ def install_files(manifest, files, origin):
     import importlib.util
     missing = [p for p in manifest.get("requires", []) if importlib.util.find_spec(PIP_MODULES.get(p, p.replace("-", "_"))) is None]
     return {"name": name, "title": manifest.get("title", name), "version": manifest.get("version", "?"), "files": written, "missing": missing}
+
+
+PIP_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}")      # a plain package name: no options, versions, paths or web addresses
+
+
+def missing_requirements(names):
+    """The packages in an addon's 'requires' that this Python doesn't have yet."""
+    import importlib, importlib.util
+    importlib.invalidate_caches()
+    return [p for p in names if importlib.util.find_spec(PIP_MODULES.get(p, p.replace("-", "_"))) is None]
+
+
+def pip_install(packages):
+    """Installs the packages an addon's addon.json asks for, into the Python mcIRC runs on: pip, then `pip --user` where installing for
+    everyone isn't allowed, then uv for a uv setup.  Only plain names (a manifest can't slip in options or web addresses).
+    Slow (downloads): call it from a background job.  -> (what is still missing, the installer's last words)."""
+    import shutil, subprocess, sys
+    names = [p for p in packages if isinstance(p, str) and PIP_NAME_RE.fullmatch(p)]
+    if not names: return list(packages), "nothing to install (not plain package names)"
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    tries = [[sys.executable, "-m", "pip", "install", *names], [sys.executable, "-m", "pip", "install", "--user", *names]]
+    uv = shutil.which("uv")
+    if uv: tries.append([uv, "pip", "install", "--python", sys.executable, *names])
+    said = ""
+    for cmd in tries:
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=600, creationflags=flags)
+        except (OSError, subprocess.SubprocessError) as e:
+            said += f"{e}\n"
+            continue
+        said = (said + r.stdout + r.stderr)[-1500:]
+        if r.returncode == 0: break
+    return missing_requirements(packages), said
 
 
 def uninstall_package(name):

@@ -15,7 +15,7 @@ from gui_nodes import TYPE_NAMES
 from gui_nodepages import NodePages
 from gui_logs import LOG_DIR
 from gui_devices import DeviceScanDialog
-from gui_update_ui import CatalogDialog
+from gui_update_ui import CatalogDialog, installed_box
 import gui_addons as ga
 from tkinter import filedialog
 
@@ -255,9 +255,7 @@ class AddonsDialog(tk.Toplevel):
         except (ValueError, OSError, KeyError) as e:
             messagebox.showerror("Install addon", f"Could not install:\n{e}", parent=self)
             return
-        msg = f"'{info['title']}' {info['version']} installed and switched on."
-        if info["missing"]: msg += f"\n\nIt needs extra Python packages - run:\npip install {' '.join(info['missing'])}\nthen use Reload."
-        messagebox.showinfo("Install addon", msg, parent=self)
+        installed_box(self.app, self, info)             # (offers to install the Python packages it needs)
         self.fill()
 
     def install_file(self):

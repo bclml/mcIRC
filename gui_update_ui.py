@@ -217,11 +217,33 @@ class CatalogDialog(tk.Toplevel):
         def done(r):
             if isinstance(r, Exception): return messagebox.showerror("Install addon", f"Install failed:\n{r}", parent=self)
             self.app.addons.set_enabled(r["name"], True)
-            msg = f"'{r['title']}' {r['version']} installed and switched on."
-            if r["missing"]: msg += f"\n\nIt needs extra Python packages - run:\npip install {' '.join(r['missing'])}\nthen restart the GUI."
-            messagebox.showinfo("Install addon", msg, parent=self)
+            installed_box(self.app, self, r)            # (offers to install the Python packages it needs)
             self.load()
         self.app.bg(lambda: ga.install_from_catalog(e), done)
+
+
+def installed_box(app, parent, info, title="Install addon"):
+    """After an addon is installed: says so, and when it needs Python packages this PC lacks, offers to install them now (pip, in the
+    background) instead of only telling the person to run pip themselves.  On success the addon is loaded again so it uses them."""
+    msg = f"'{info['title']}' {info['version']} installed and switched on."
+    missing = info.get("missing") or []
+    if not missing: return messagebox.showinfo(title, msg, parent=parent)
+    names = " ".join(missing)
+    if not messagebox.askyesno(title, f"{msg}\n\nIt needs extra Python packages that aren't on this PC: {names}\n\nInstall them now? mcIRC runs pip "
+                               "for its own Python; it can take a minute. (No: you can run  pip install " + names + "  yourself later.)", parent=parent):
+        return
+    app.status_line(f"*** Installing {names} for '{info['title']}' (pip) - this can take a minute...", "info")
+    def done(r):
+        if isinstance(r, Exception): still, said = missing, str(r)
+        else: still, said = r
+        if still:
+            app.status_line(f"*** Couldn't install {' '.join(still)} for '{info['title']}'.", "warn")
+            tail = "\n".join(said.strip().splitlines()[-8:])
+            return messagebox.showerror(title, f"Couldn't install: {' '.join(still)}\n\n{tail}\n\nYou can try yourself:  pip install {' '.join(still)}", parent=parent)
+        if info["name"] in app.addons.loaded: app.addons.reload(info["name"])      # it now finds what it needs
+        app.status_line(f"*** Installed {names} - '{info['title']}' is ready.", "info")
+        messagebox.showinfo(title, f"Installed {names}. '{info['title']}' is ready.", parent=parent)
+    app.bg(lambda: ga.pip_install(missing), done)
 
 
 def open_link(label): webbrowser.open(LINKS[label])

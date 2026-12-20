@@ -234,6 +234,28 @@ class AdvertWatcher:
         if "err_code_not_found" in err: return types.SimpleNamespace(returncode=0, stdout=f"Error: {err}", stderr="")    # (the private-message
         raise RuntimeError(err)                                                                                        # window re-adds the contact)
 
+    def send_raw(self, raw):
+        """A whole packet (bytes, as heard over the air) sent out unchanged over the listener's open connection - the radio's
+        CMD_SEND_RAW_PACKET.  -> True (the radio took it), False (it refused), None (the listener isn't connected right now: nothing was
+        sent).  Never retried or queued: a relayed packet that misses its moment is dropped, not sent late."""
+        proc = self.proc
+        if not self.ready or proc is None or proc.poll() is not None or proc.stdin is None: return None
+        done, box = threading.Event(), {}
+        with self.send_lock:
+            self.next_id += 1
+            cid = self.next_id
+            self.pending[cid] = (done, box)
+            try:
+                proc.stdin.write(json.dumps({"id": cid, "cmd": "raw", "hex": bytes(raw).hex()}) + "\n")
+                proc.stdin.flush()
+            except (OSError, ValueError):
+                self.pending.pop(cid, None)
+                return None
+        if not done.wait(SEND_TIMEOUT):
+            self.pending.pop(cid, None)
+            return False
+        return bool(box.get("ok"))
+
     def _wait_ready(self):
         """Bluetooth: while mcIRC is connected but the listener is (re)connecting, wait for it (up to 40 s) - a command of its own would
         open a second Bluetooth connection (seconds, and it stops the listener).  Not on the connection thread: that one starts it."""

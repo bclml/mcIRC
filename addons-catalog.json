@@ -187,6 +187,15 @@
       "description": "Your repeaters and room servers on one page: log in (the password stays in memory only), status (battery, uptime, noise floor, signal, packets, airtime), neighbours, telemetry and a remote command line, with graphs of battery, noise floor and traffic over time. Each request goes over the air, one at a time and never retried by itself; commands that change or stop a repeater ask first; status on a timer is off until you set it.",
       "path": "packages/repeater_manager",
       "tested": "2026-11-11 with app 2026.11.11-1 with a stand-in meshcli (not against a real repeater yet)"
+    },
+    {
+      "name": "gotmaple_bridge",
+      "title": "GotMaple.ca bridge",
+      "version": "1.0.0",
+      "author": "bclml",
+      "description": "Your node as a host on gotmaple.ca's MeshCore backbone: what your radio hears goes up, and packets from the other hosts' meshes on the same radio settings come back for your radio to send out (a separate switch, at most 20 a minute). Needs a host key from the MeshCore tab on gotmaple.ca and pip install websocket-client. Off until you switch it on.",
+      "path": "packages/gotmaple_bridge",
+      "tested": "2026-12-20 with app 2026.12.20-2: protocol covered by tests with a stand-in gotmaple.ca and radio; signed in to the live gotmaple.ca (a refused key stops it cleanly); not yet with a real host key and radio"
     }
   ]
 }

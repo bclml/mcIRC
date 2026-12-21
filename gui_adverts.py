@@ -53,7 +53,17 @@ class AdvertWatcher:
         self.ready_evt = threading.Event()                 # set while the listener is connected (Bluetooth: commands wait for it a moment)
         self.conn_thread = None                            # the connection thread (it starts the listener: it never waits for it)
         self.yield_evt = threading.Event()                # "someone needs the radio": sticky, so a request that arrives while the listener is still starting isn't lost
-        io.MESH_LOCK.on_contend = self.interrupt          # anyone who needs the radio makes the listener let go of it
+        self._lock().on_contend = self.interrupt          # anyone who needs the radio makes the listener let go of it
+
+    # ---- which radio (the main one here; an extra node's listener, gui_multinode.NodeWatcher, overrides these) ----
+    def _conn(self): return io.CONNECTION_ARGS
+    def _lock(self): return io.MESH_LOCK
+    def _health(self): return io.HEALTH
+    def _wants_raw(self): return bool(getattr(self.app, "raw_packets_wanted", None))
+    def _takes_messages(self): return True
+    def _extra_args(self):
+        """Listener arguments beyond the connection: catch up from the contacts the main node's list knows."""
+        return ["--lastmod", str(self.app.nodes.max_lastmod())]
 
     def interrupt(self, force=False):
         """Someone needs the radio: let go of it.  With sends already handed to the listener (they may be on the air), the listening loop
@@ -68,8 +78,8 @@ class AdvertWatcher:
             except OSError: pass
 
     def enabled(self):
-        return (bool(self.app.settings.get("advert_listen", True)) and not self.disabled and not io.HEALTH.is_down
-                and helper_args(io.CONNECTION_ARGS) is not None)
+        return (bool(self.app.settings.get("advert_listen", True)) and not self.disabled and not self._health().is_down
+                and helper_args(self._conn()) is not None)
 
     def listen(self, seconds, stop_evt, duty=None):
         """Use `seconds` of idle time listening (or just waiting when listening is off / unavailable).  Runs on the connection thread.
@@ -77,16 +87,16 @@ class AdvertWatcher:
         if not self.enabled():
             stop_evt.wait(seconds)
             return
-        if not io.MESH_LOCK.acquire(False):                # the radio is busy right now
+        if not self._lock().acquire(False):                # the radio is busy right now
             stop_evt.wait(1)
             return
         self.yield_evt.clear()
         self.conn_thread = threading.current_thread()
         started = time.time()
         try:
-            cmd = [sys.executable, HELPER] + helper_args(io.CONNECTION_ARGS) + ["--lastmod", str(self.app.nodes.max_lastmod()), "--seconds", str(int(seconds))]
-            if getattr(self.app, "raw_packets_wanted", None): cmd.append("--raw")     # an addon wants every packet whole (api.want_raw_packets)
-            cmd.append("--messages")                    # messages arrive through this connection too: no need to break it every poll
+            cmd = [sys.executable, HELPER] + helper_args(self._conn()) + self._extra_args() + ["--seconds", str(int(seconds))]
+            if self._wants_raw(): cmd.append("--raw")     # an addon wants every packet whole (api.want_raw_packets)
+            if self._takes_messages(): cmd.append("--messages")   # messages arrive through this connection too: no need to break it every poll
             cmd.append("--commands")                    # ... and messages mcIRC sends go out through it (send_through)
             try:
                 self.proc = proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -149,11 +159,11 @@ class AdvertWatcher:
             self.ready_evt.clear()
             self._fail_pending("the listener stopped before the radio answered")
             self.proc = None
-            io.MESH_LOCK.release()
+            self._lock().release()
 
     def _failed(self, why, started, seconds, stop_evt):
         self.failures += 1
-        ble = (io.CONNECTION_ARGS or [""])[0] == "-a"            # Windows Bluetooth refuses a connection now and then: more patience, short pauses
+        ble = (self._conn() or [""])[0] == "-a"            # Windows Bluetooth refuses a connection now and then: more patience, short pauses
         limit = MAX_FAILURES * 3 if ble else MAX_FAILURES
         gui_diag.event("adverts", f"listener failed ({self.failures}/{limit}): {why}")
         if self.failures >= limit:
@@ -173,7 +183,7 @@ class AdvertWatcher:
         """How long one listening stretch lasts: with messages coming in through it, a minute (each new connection costs the node a
         contact re-read and misses what is heard meanwhile) - over Bluetooth 10 minutes; otherwise the poll interval."""
         if not self.enabled(): return poll_seconds
-        return max(poll_seconds, BLE_LISTEN_SECONDS if (io.CONNECTION_ARGS or [""])[0] == "-a" else LISTEN_SECONDS)
+        return max(poll_seconds, BLE_LISTEN_SECONDS if (self._conn() or [""])[0] == "-a" else LISTEN_SECONDS)
 
     # ---- sending through the listener's connection ----
     @staticmethod

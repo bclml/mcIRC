@@ -949,8 +949,15 @@ class App(PrivateMixin, MenusMixin, CommandsMixin, gui_multinode.MultiNodeMixin,
             self.note_repeats(r)                                # several in a row nobody repeated: the radio may not be getting out
         self.bg(work, done)
 
-    def note_packet(self, ev):
-        """A packet the radio heard (from the listener): kept for the packet monitor; its route also goes to the map's signal view."""
+    def note_packet(self, ev, node="main"):
+        """A packet the radio heard (from the listener): kept for the packet monitor; its route also goes to the map's signal view.
+        From an extra node (its listener, gui_multinode.NodeWatcher): only handed to the addons that work on that node."""
+        if node != "main":
+            if ev.get("packet") and hasattr(self, "addons"):
+                self.addons.dispatch("on_packet", {"t": time.time(), "type": ev.get("type", ""), "route": ev.get("route", ""),
+                                                   "path": ev.get("path", ""), "size": ev.get("size", 1) or 1, "snr": ev.get("snr"),
+                                                   "rssi": ev.get("rssi"), "length": ev.get("length"), "packet": ev["packet"], "node": node})
+            return
         rec = {"t": time.time(), "type": ev.get("type", ""), "route": ev.get("route", ""), "path": ev.get("path", ""), "size": ev.get("size", 1) or 1,
                "snr": ev.get("snr"), "rssi": ev.get("rssi"), "length": ev.get("length"),
                "my_pos": (self.settings.get("node_lat"), self.settings.get("node_lon"))}      # where we were (MeshCore tools: wardrive log)

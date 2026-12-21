@@ -24,7 +24,9 @@ class AddonBase:
     def on_disconnect(self): """The connection to the node ended."""
     def on_message(self, msg): """A chat message arrived. msg: dict(channel, channel_idx, nick, text, snr, hops, raw)."""
     def on_tick(self): """Called every `tick_seconds` seconds."""
-    def on_packet(self, pkt): """The main radio heard a packet: dict(t, type, route, path, snr, rssi, length) - for an advert also 'packet' (hex)."""
+    def on_packet(self, pkt): """The main radio heard a packet: dict(t, type, route, path, snr, rssi, length) - for an advert also 'packet' (hex).
+    An addon with packets_from_all_nodes = True also gets those of the extra nodes ticked in 'Use on these nodes' (with want_raw_packets on):
+    then pkt['node'] is that node's label (the main radio's have no 'node')."""
     def on_demo(self): """Only in `--demo` mode: fill your windows / map layers with fake data."""
     def on_theme(self, theme): """The colours changed (Options: colour theme or skin).  theme: dict of colours, see gui_themes.py."""
     def channels_used(self):
@@ -349,11 +351,15 @@ class AddonAPI:
         """While on, on_packet() gets every packet the main radio hears whole ('packet', hex - as it went over the air), not only adverts."""
         wanted = self._app.__dict__.setdefault("raw_packets_wanted", set())
         (wanted.add if on else wanted.discard)(self.name)
-    def send_raw_packet(self, raw):
-        """TRANSMITS: the main radio sends this whole packet (bytes, 1-174, as heard over the air) out unchanged - for an addon that
+    def send_raw_packet(self, raw, node="main"):
+        """TRANSMITS: the main radio (or the extra node `node`, labelled as in Options > More nodes) sends this whole packet (bytes, 1-174, as heard over the air) out unchanged - for an addon that
         relays packets between meshes.  Goes over mcIRC's listener connection (USB, Wi-Fi or Bluetooth with 'Listen between polls' on).
         Blocks up to 20 s: call it from run_background.  -> True sent, False the radio refused it, None no open connection right now
         (nothing sent).  Never queued or retried; the addon must have the user's go-ahead and keep its own rate limit."""
+        if node not in (None, "", "main"):           # an extra node: through its own listener (gui_multinode.NodeWatcher)
+            n = getattr(self._app, "extra_nodes", {}).get(node)
+            if n is None or not n.connected or n.health.is_down: return None
+            return n.watcher.send_raw(bytes(raw))
         w = getattr(self._app, "adverts", None)
         if w is None or not self._app.connected: return None
         import meshcore_io as io
@@ -401,6 +407,13 @@ class AddonAPI:
     def node_choices(self):
         """[(key, text)]: the main node ('main') and every node in Options > More nodes (key = its label) - for a 'which node' list."""
         return self._app.node_choices()
+    def nodes_used(self):
+        """The nodes this addon works on: 'main' and/or extra node labels (its settings window, 'Use on these nodes')."""
+        return self._app.addons.nodes_for(self.name)
+    def node_epoch(self, key="main"):
+        """A number that goes up every time an extra node (re)connects - its settings may have changed; None for the main node (on_connect)."""
+        n = None if key in (None, "", "main") else getattr(self._app, "extra_nodes", {}).get(key)
+        return n.epoch if n is not None else None
     def node_ready(self, key="main"):
         """True when that node is connected and answering."""
         return self._app.node_ready(key)
@@ -617,9 +630,14 @@ class AddonManager:
                 if node in self.nodes_for(name):
                     with _node_ctx(self.loaded[name][1], node): self._call(name, hook, *args)       # it answers with that node's settings
             return
-        if hook == "on_packet":                                                                      # packets come from the main radio
+        if hook == "on_packet":
+            node = (args[0].get("node") if args and isinstance(args[0], dict) else None) or "main"
             for name in list(self.loaded):
-                with _node_ctx(self.loaded[name][1], "main"): self._call(name, hook, *args)
+                if node == "main":                                                                   # the main radio's: every addon, as always
+                    with _node_ctx(self.loaded[name][1], "main"): self._call(name, hook, *args)
+                elif getattr(self.loaded[name][0], "packets_from_all_nodes", False) and node in self.nodes_for(name):
+                    # an extra node's: only addons that say they handle other nodes (packets_from_all_nodes) and work on this one
+                    with _node_ctx(self.loaded[name][1], node): self._call(name, hook, *args)
             return
         for name in list(self.loaded): self._call(name, hook, *args)
 

@@ -9,6 +9,7 @@ import os
 import threading
 import time
 
+import gui_adverts
 import gui_nodestatus
 import meshcore_io as io
 
@@ -39,6 +40,33 @@ def channel_display(name, idx):
     return "Public" if idx == 0 else "#" + name.lstrip("#")
 
 
+class NodeWatcher(gui_adverts.AdvertWatcher):
+    """An extra node's packet listener (2026.12.20, for the GotMaple.ca bridge on more than one radio): the same listener as the main
+    radio's, on this node's own connection and lock, used in the idle time between its message polls - but only while an addon that works
+    on this node wants its packets whole (api.want_raw_packets + 'Use on these nodes').  Messages are not fetched through it (the node keeps
+    them for the next poll), and adverts don't touch the main node's list: only the packets go on, tagged with the node's label."""
+    def __init__(self, app, node):
+        self.node = node
+        super().__init__(app)
+    def _conn(self): return self.node.args
+    def _lock(self): return self.node.lock
+    def _health(self): return self.node.health
+    def _extra_args(self): return ["--lastmod", str(int(time.time()))]   # no contact catch-up: nothing here reads the contacts
+    def _wants_raw(self): return True
+    def _takes_messages(self): return False
+    def wanted(self):
+        """An addon that works on this node (its 'Use on these nodes') wants every packet whole."""
+        addons = getattr(self.app, "addons", None)
+        wanted = getattr(self.app, "raw_packets_wanted", None) or set()
+        return bool(addons and any(self.node.label in addons.nodes_for(name) and getattr(addons.loaded[name][0], "packets_from_all_nodes", False)
+                                   for name in wanted if name in getattr(addons, "loaded", {})))
+    def enabled(self):
+        return not self.disabled and not self.node.health.is_down and gui_adverts.helper_args(self.node.args) is not None and self.wanted()
+    def _event(self, ev):
+        if ev["event"] == "rx":                            # a packet this node heard: on to the addons that work on this node
+            self.app.q.put(("call", lambda e=ev, label=self.node.label: self.app.note_packet(e, node=label)))
+
+
 class ExtraNode:
     """One more radio: connection, lock, health, channels, and a thread that polls it for messages."""
     def __init__(self, app, cfg):
@@ -46,6 +74,8 @@ class ExtraNode:
         self.lock, self.health = io._MeshLock(), io.RadioHealth()
         self.channels, self.info, self.connected = {}, {}, False
         self.stop_evt, self.thread = threading.Event(), None
+        self.epoch = 0                                     # +1 every time it connects (addons see a reconnect - new settings - by it)
+        self.watcher = NodeWatcher(app, self)              # its packet listener, when an addon wants this node's packets
 
     @property
     def args(self): return conn_args(self.cfg)
@@ -60,7 +90,9 @@ class ExtraNode:
         self.thread = threading.Thread(target=self._run, daemon=True, name=f"node-{self.label}")
         self.thread.start()
 
-    def stop(self): self.stop_evt.set()
+    def stop(self):
+        self.stop_evt.set()
+        self.watcher.interrupt(force=True)                 # a listener holding the radio lets go now
 
     def state(self, state):
         self.app.q.put(("call", lambda: self.app.set_node_state(self.label, state)))
@@ -80,6 +112,7 @@ class ExtraNode:
                 self.say(f"*** Node '{self.label}' is not answering yet: {io.explain_failure(str(e))}. Still trying.", "warn")
                 self.stop_evt.wait(15)
         if self.stop_evt.is_set(): return
+        self.epoch += 1
         self.connected = True
         self.state("connected")
         freq = self.info.get("radio_freq")
@@ -111,7 +144,8 @@ class ExtraNode:
                         was_down = True
                         self.say(f"*** Node '{self.label}' is not answering: {io.explain_failure(str(e))}", "error")
                         self.state("down")
-                self.stop_evt.wait(POLL_SECONDS)
+                if self.watcher.enabled(): self.watcher.listen(POLL_SECONDS, self.stop_evt)   # idle time = listening for packets
+                else: self.stop_evt.wait(POLL_SECONDS)
         finally:
             self.connected = False
             self.state("stopped")

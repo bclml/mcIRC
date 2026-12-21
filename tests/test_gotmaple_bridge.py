@@ -170,5 +170,53 @@ ok("radio disconnected: the connection closes", a.session is None and "stop" in 
 a.on_unload(); top.destroy()
 ok("unloaded: no more packets asked for", api.raw == set())
 
+# ---- 1.1.0: every node ticked under 'Use on these nodes', each radio its own connection (owner, 2026-12-20)
+import contextlib
+INFO2 = dict(INFO, public_key="cd" * 32, name="wifi 1", radio_freq=909.0)
+class Api2(Api):
+    def __init__(s):
+        super().__init__()
+        s.used, s.ready_nodes, s.epoch, s.target = ["main", "wifi 1"], {"wifi 1"}, {"wifi 1": 1}, ["main"]
+    def nodes_used(s): return list(s.used)
+    def node_ready(s, key="main"): return key in s.ready_nodes
+    def node_epoch(s, key="main"): return s.epoch.get(key)
+    @contextlib.contextmanager
+    def on_node(s, key):
+        s.target.append(key); yield; s.target.pop()
+    @contextlib.contextmanager
+    def for_node(s, key, own=False):
+        yield s
+    def send_raw_packet(s, raw, node="main"): s.sent_raw.append((node, raw)); return True
+api2 = Api2()
+gui_nodecfg.read_node = lambda: {"info": INFO2 if api2.target[-1] == "wifi 1" else INFO}
+sessions = []
+def fake_session(url, key, hello, events, on_tx):
+    x = types.SimpleNamespace(hello=hello, live=True, posted=[], stopped=False, on_tx=on_tx, events=events)
+    x.start = lambda: sessions.append(x)
+    x.stop = lambda radio_lost=False: setattr(x, "stopped", True)
+    x.is_alive = lambda: not x.stopped
+    x.post = lambda msg: x.posted.append(msg) or True
+    return x
+m.core.Session = fake_session
+b = m.Addon(api2); api2.s.update(enabled=True, host_key="gmh_test", transmit=True); b.on_load(); b.on_tick()
+ok("1.1.0: both ticked radios connect, each with its own identity and frequency",
+   sorted(x.hello["freq_khz"] for x in sessions) == [909000, 910525] and set(b.sessions) == {"main", "wifi 1"},
+   [x.hello for x in sessions])
+b.on_packet({"packet": "1100aabb", "node": "wifi 1"})
+ok("...a packet wifi 1 heard goes up through wifi 1's connection only",
+   [p["type"] for p in b.sessions["wifi 1"].posted] == ["rx"] and not b.sessions["main"].posted)
+b.sessions["wifi 1"].on_tx(b"\x11\x00z")
+ok("...a packet for wifi 1 is sent out over wifi 1", api2.sent_raw == [("wifi 1", b"\x11\x00z")], api2.sent_raw)
+old = b.sessions["wifi 1"]
+INFO2["radio_freq"] = 915.0; api2.epoch["wifi 1"] = 2; b.on_tick()
+ok("...wifi 1 reconnected on another frequency: its connection starts over with the new one",
+   old.stopped and b.sessions["wifi 1"].hello["freq_khz"] == 915000, b.sessions["wifi 1"].hello)
+api2.ready_nodes.discard("wifi 1"); b.on_tick()
+ok("...wifi 1 disconnected: its connection closes, the main one stays", "wifi 1" not in b.sessions and "main" in b.sessions)
+api2.ready_nodes.add("wifi 1"); api2.used = ["main"]; api2.epoch["wifi 1"] = 3; b.on_tick()
+ok("...unticked under 'Use on these nodes': not connected", set(b.sessions) == {"main"})
+ok("it says it handles other nodes' packets", m.Addon.packets_from_all_nodes is True)
+b.on_unload()
+
 print("\nALL PASSED" if not fails else f"\n{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

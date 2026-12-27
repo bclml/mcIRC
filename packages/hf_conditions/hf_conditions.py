@@ -70,7 +70,7 @@ def report(xml_text):
 
 class Addon(AddonBase):
     title = "HF conditions"
-    version = "1.0.0"
+    version = "1.0.1"
     author = "mcIRC"
     description = ("For amateur radio operators: 'hf' (your own trigger words) answers with the HF band conditions now - solar flux, sunspots, "
                    "A / K index, noise, and Good / Fair / Poor per band by day and night (hamqsl.com). Only in the channels you choose, never in "

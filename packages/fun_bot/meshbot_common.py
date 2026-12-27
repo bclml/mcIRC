@@ -110,26 +110,37 @@ class Limiter:
         return True
 
 
+def byte_len(text):
+    """How much room a text takes in a message.  The radio's limit is in bytes: an accented letter takes 2, most emoji 4."""
+    return len((text or "").encode("utf-8"))
+
+
+def cut_bytes(text, limit):
+    """The start of `text` that fits in `limit` bytes, never half a character."""
+    return (text or "").encode("utf-8")[:max(0, limit)].decode("utf-8", "ignore")
+
+
 def split_message(text, limit=MAX_CHARS, max_parts=3):
-    """Cuts an answer into messages of at most `limit` characters, at ' | ' first, then between words.  At most `max_parts` messages."""
+    """Cuts an answer into messages of at most `limit` bytes (plain English: the same as characters), at ' | ' first, then between
+    words.  At most `max_parts` messages."""
     parts, cur = [], ""
     for chunk in text.split(" | "):
         piece = chunk if not cur else cur + " | " + chunk
-        if len(piece) <= limit:
+        if byte_len(piece) <= limit:
             cur = piece
             continue
         if cur: parts.append(cur)
         cur = ""
         for word in chunk.split(" "):
             piece = word if not cur else cur + " " + word
-            if len(piece) <= limit: cur = piece
+            if byte_len(piece) <= limit: cur = piece
             else:
                 if cur: parts.append(cur)
-                cur = word[:limit]
+                cur = cut_bytes(word, limit)
     if cur: parts.append(cur)
     if len(parts) > max_parts:
         parts = parts[:max_parts]
-        parts[-1] = parts[-1][:limit - 1].rstrip() + "…"
+        parts[-1] = cut_bytes(parts[-1], limit - byte_len("…")).rstrip() + "…"
     return parts
 
 
@@ -212,15 +223,19 @@ def reply_delays_ms(api, msg=None):
 def name_room(msg):
     """Room for the '@Bob: ' mcIRC puts in front of an answer in a channel (mcIRC 2026.10.16) - the parts stay mesh-sized."""
     nick = str((msg or {}).get("nick") or "")
-    return 0 if not nick or (msg or {}).get("dm") else len(nick) + 5
+    return 0 if not nick or (msg or {}).get("dm") else byte_len(nick) + 5
 
 
 def send_parts(api, msg, text, max_parts=3, first_delay=None, gap=None, label=False):      # (gap: mcIRC listens ~8 s after each message for its repeats)
     """Answer `msg` with `text` in mesh-sized parts.  The first part waits a few seconds (5 by default, the bot's settings): answering at
     once collides with the repeaters still repeating the question.  With label=True later parts start with the text before the first ': ' (the place: 'Hope BC: Mon 14/8C ...')
     so each one makes sense on its own."""
+    try:                                                       # the language bots answer in: translated before the cutting, as the translation can be longer
+        import gui_lang
+        text = gui_lang.mesh(text)
+    except ImportError: pass                                   # (an mcIRC older than 2026.11.11-2 has no language packs)
     label = text.split(": ", 1)[0] if label and ": " in text[:34] else ""
-    parts = split_message(text, limit=MAX_CHARS - (len(label) + 2 if label else 0) - name_room(msg), max_parts=max_parts)
+    parts = split_message(text, limit=MAX_CHARS - (byte_len(label) + 2 if label else 0) - name_room(msg), max_parts=max_parts)
     if label: parts = [p if not i or p.startswith(label) else f"{label}: {p}" for i, p in enumerate(parts)]
     d_first, d_gap = reply_delays_ms(api, msg)
     first_delay, gap = d_first if first_delay is None else first_delay, d_gap if gap is None else gap

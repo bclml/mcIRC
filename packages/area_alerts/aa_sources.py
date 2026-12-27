@@ -59,8 +59,10 @@ def _get(url, params=None, timeout=20, json=True):
 
 
 def short(text, n=110):
+    """One line of at most about n bytes: the radio counts bytes, and accents (a French warning, say) take two each."""
     text = re.sub(r"\s+", " ", text or "").strip()
-    return text if len(text) <= n else text[:n - 1].rstrip() + "..."
+    raw = text.encode("utf-8")
+    return text if len(raw) <= n else raw[:n - 1].decode("utf-8", "ignore").rstrip() + "..."
 
 
 # ---- natural disasters ----

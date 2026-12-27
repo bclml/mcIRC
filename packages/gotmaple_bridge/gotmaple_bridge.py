@@ -16,7 +16,7 @@ import gmbridge_core as core
 
 class Addon(AddonBase):
     title = "GotMaple.ca bridge"
-    version = "1.1.0"
+    version = "1.1.1"
     author = "mcIRC"
     description = ("Your node as a host on gotmaple.ca's MeshCore backbone: what your radio hears goes up, and packets from the other "
                    "hosts' meshes come back for your radio to send out (a separate switch). Needs a host key from gotmaple.ca. Off until you switch it on. "

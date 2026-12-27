@@ -20,7 +20,8 @@ DEFAULT_URL = "wss://gotmaple.ca/ws/mesh/host/"
 PING_EVERY = 15                    # seconds; the server drops a host after 45 s of silence
 TX_PER_MINUTE = 20                 # the most packets the backbone may send out over this radio in a minute (the server's own cap too)
 MAX_SEND_BYTES = 174               # the companion's CMD_SEND_RAW_PACKET limit
-BACKOFF = (5, 15, 30, 60, 120, 300)   # seconds before reconnecting after a dropped connection, longer each time
+BACKOFF = (5, 15, 30, 60, 120, 300)   # seconds before reconnecting after a dropped connection, longer each time it fails
+STEADY_AFTER = 60                  # seconds connected before a drop counts as a fresh one, so the wait starts at 5 s again (a site update)
 OUTBOX_MAX = 200                   # packets waiting to go up; more than that (the link is slow) and the oldest are dropped
 CLOSE_REASONS = {4403: "gotmaple.ca refused the host key (wrong, deleted, or this account may not host yet)",
                  4409: "this radio was connected to the backbone from somewhere else, which took over",
@@ -91,6 +92,7 @@ class Session(threading.Thread):
         self.outbox = queue.Queue()
         self.stop_evt = threading.Event()
         self.live = False
+        self.live_since = None                       # when the backbone welcomed this radio (clock), None while it hasn't
         self.ws = None
         self.send_lock = threading.Lock()
 
@@ -121,6 +123,7 @@ class Session(threading.Thread):
         tries = 0
         while not self.stop_evt.is_set():
             code = None
+            self.live_since = None
             try:
                 code = self._session()
                 tries = 0 if code is None else tries
@@ -133,6 +136,9 @@ class Session(threading.Thread):
                 self.events("stopped", CLOSE_REASONS[code])
                 return
             if code is not None: self.events("down", CLOSE_REASONS.get(code, f"the connection closed ({code})"))
+            # It was connected and working: gotmaple.ca only restarted (an update), so come back quickly.  A connection that keeps
+            # failing, or drops right after connecting, still waits longer each time.
+            if self.live_since is not None and self.clock() - self.live_since >= STEADY_AFTER: tries = 0
             wait = BACKOFF[min(tries, len(BACKOFF) - 1)]
             tries += 1
             if self.stop_evt.wait(wait): break
@@ -178,6 +184,7 @@ class Session(threading.Thread):
             self.stop_evt.set()
             return None
         self.live = True
+        self.live_since = self.clock()
         self.events("live", msg)
         last_ping = self.clock()
         while not self.stop_evt.is_set():

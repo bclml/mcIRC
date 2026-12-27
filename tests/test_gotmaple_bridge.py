@@ -114,6 +114,28 @@ core_backoff = core.BACKOFF
 s.stop()
 ok("...the waits get longer: 5 s, 15 s, 30 s ... up to 5 minutes", core_backoff[0] == 5 and core_backoff[-1] == 300)
 
+# 1.1.1 (owner, 2026-12-26: a gotmaple.ca update kept the bridge away for 5 minutes): the waits it asks for, with a stand-in clock
+def waits(connected_for, drops=8, code=1012):
+    """The wait after each of these drops, when every connection lasted this many seconds (None = it never connected)."""
+    s = core.Session("wss://example.invalid/", "gmh_test", core.radio_hello(INFO), lambda k, d: None, lambda raw: None, clock=lambda: now[0])
+    now, asked = [0.0], []
+    def session():
+        if connected_for is None: raise OSError("no connection")
+        s.live_since = now[0]; now[0] += connected_for
+        return code
+    def wait_for(seconds): asked.append(seconds); return len(asked) >= drops
+    s._session = session
+    s.stop_evt = types.SimpleNamespace(is_set=lambda: len(asked) >= drops, wait=wait_for, set=lambda: None)
+    s.run()
+    return asked
+ok("a connection that worked comes back after 5 s, however many updates there were", waits(600) == [5] * 8, waits(600))
+ok("...one that never connects still waits longer each time", waits(None) == [5, 15, 30, 60, 120, 300, 300, 300], waits(None))
+ok("...and so does one that drops right after connecting", waits(3) == [5, 15, 30, 60, 120, 300, 300, 300], waits(3))
+server = FakeServer({"auth": [{"type": "authed"}], "hello": [WELCOME]})
+s, events = run(server)
+ok("...the time it connected is kept", wait(lambda: s.live) and s.live_since is not None)
+s.stop()
+
 # ---- the addon in mcIRC (a stand-in for the app)
 spec = importlib.util.spec_from_file_location("t_gmb", os.path.join(ROOT, "packages", "gotmaple_bridge", "gotmaple_bridge.py"))
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)

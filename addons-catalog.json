@@ -191,11 +191,11 @@
     {
       "name": "gotmaple_bridge",
       "title": "GotMaple.ca bridge",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "author": "bclml",
       "description": "Your node as a host on gotmaple.ca's MeshCore backbone: what your radio hears goes up, and packets from the other hosts' meshes on the same radio settings come back for your radio to send out (a separate switch, at most 20 a minute). Needs a host key from the MeshCore tab on gotmaple.ca and pip install websocket-client. Off until you switch it on. Works on every node ticked under 'Use on these nodes' (each radio connects on its own, with its own frequency).",
       "path": "packages/gotmaple_bridge",
-      "tested": "2026-12-20 with app 2026.12.20-3: 1.1.0 extra nodes covered by tests with stand-in radios (two radios bridged at once, a radio reconnecting on a new frequency); 1.0.0 signed in to the live gotmaple.ca; not yet with a real extra-node radio"
+      "tested": "2026-12-26 with app 2026.12.26-1: 1.1.1 quick reconnect after a site update covered by tests with a stand-in server; 1.1.0 extra nodes covered by tests with stand-in radios (two radios bridged at once, a radio reconnecting on a new frequency); 1.0.0 signed in to the live gotmaple.ca; not yet with a real extra-node radio"
     }
   ]
 }

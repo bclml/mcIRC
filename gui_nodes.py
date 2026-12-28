@@ -145,6 +145,9 @@ class NodeStore:
         return {"total": r["t"], "on_radio": r["r"], "positioned": r["p"]}
 
 
+INCOMPLETE = "CONTACT_LIST_INCOMPLETE"             # in the output when the list didn't arrive in time (gui_contactwait.py)
+
+
 def fetch_radio_contacts():
     """Reads the radio's contact list through meshcli (`.contacts` -> JSON dict)."""
     res = ea.execute_mesh_command(ea.CONNECTION_ARGS + [".contacts"], timeout=90, retries=1)
@@ -152,6 +155,7 @@ def fetch_radio_contacts():
     i = out.find("{")
     if i == -1: raise RuntimeError("the node's contact list did not come back")       # never 'no contacts': that would forget favorites
     data, _ = json.JSONDecoder().raw_decode(out[i:])
+    if not data and INCOMPLETE in out: raise RuntimeError("the node's contact list did not arrive in time")      # the same: not 'no contacts'
     return data
 
 
@@ -217,6 +221,8 @@ def put_back(row, run):
     i = text.find("{")
     try: contacts = json.JSONDecoder().raw_decode(text[i:])[0] if i != -1 else {}
     except ValueError: contacts = {}
+    if not contacts:                                               # a full radio can't have an empty list: it wasn't read, so nobody is taken off
+        return False, None, "the radio's contact list is full, and it couldn't be read to make room - try again in a moment"
     victim = room_to_make(contacts, row["public_key"])
     if not victim:
         return False, None, "the radio's contact list is full and holds only favorites, repeaters and room servers - none was removed"

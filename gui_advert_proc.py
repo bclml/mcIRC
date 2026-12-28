@@ -34,6 +34,7 @@ import time
 
 import gui_seriallines  # noqa: F401  - opens the USB port without holding the board's button down (must come before meshcore)
 from meshcore import MeshCore, EventType
+import gui_contactwait  # noqa: F401  - time enough for a full radio's contact list
 
 
 REAL_STDOUT = sys.stdout                    # (a meshcli command's own printing is captured while it runs - our events never are)

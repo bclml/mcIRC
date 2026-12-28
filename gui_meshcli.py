@@ -4,6 +4,7 @@ import sys
 
 import gui_seriallines  # noqa: F401  - must come before meshcore opens the port
 
+import gui_contactwait  # noqa: F401  - time enough for a full radio's contact list
 from meshcore_cli.meshcore_cli import cli
 
 if __name__ == "__main__":

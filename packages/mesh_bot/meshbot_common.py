@@ -120,27 +120,33 @@ def cut_bytes(text, limit):
     return (text or "").encode("utf-8")[:max(0, limit)].decode("utf-8", "ignore")
 
 
+BYTES_OVER = 11                 # a message may be this many bytes longer than MAX_CHARS: 126 = the radio's 160, less a 31-byte node name, ': ' and a spare
+
+
+def fits(text, limit): return len(text) <= limit and byte_len(text) <= limit + BYTES_OVER
+
+
 def split_message(text, limit=MAX_CHARS, max_parts=3):
-    """Cuts an answer into messages of at most `limit` bytes (plain English: the same as characters), at ' | ' first, then between
-    words.  At most `max_parts` messages."""
+    """Cuts an answer into messages of at most `limit` characters that also fit the radio in bytes (a few accents or symbols don't
+    split one), at ' | ' first, then between words.  At most `max_parts` messages."""
     parts, cur = [], ""
     for chunk in text.split(" | "):
         piece = chunk if not cur else cur + " | " + chunk
-        if byte_len(piece) <= limit:
+        if fits(piece, limit):
             cur = piece
             continue
         if cur: parts.append(cur)
         cur = ""
         for word in chunk.split(" "):
             piece = word if not cur else cur + " " + word
-            if byte_len(piece) <= limit: cur = piece
+            if fits(piece, limit): cur = piece
             else:
                 if cur: parts.append(cur)
-                cur = cut_bytes(word, limit)
+                cur = cut_bytes(word[:limit], limit + BYTES_OVER)
     if cur: parts.append(cur)
     if len(parts) > max_parts:
         parts = parts[:max_parts]
-        parts[-1] = cut_bytes(parts[-1], limit - byte_len("…")).rstrip() + "…"
+        parts[-1] = cut_bytes(parts[-1][:limit - 1], limit + BYTES_OVER - byte_len("…")).rstrip() + "…"
     return parts
 
 

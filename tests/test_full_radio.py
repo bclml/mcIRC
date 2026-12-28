@@ -85,6 +85,37 @@ radio_refuse = lambda args: SimpleNamespace(stdout="Error adding contact: someth
 put, removed, why = gn.put_back(row, radio_refuse)
 ok("refused for another reason: not added, said plainly", not put and why == "the radio refused to add the contact back")
 
+# ---- a list that didn't arrive isn't an empty radio (over Wi-Fi 350 contacts take longer than the library's own 5 s)
+class Unread(FullRadio):
+    """A full radio whose list doesn't arrive: meshcli prints {} with the mark gui_contactwait puts there."""
+    def __call__(self, args, **kw):
+        if ".contacts" in args: return SimpleNamespace(stdout="{}", stderr="WARNING:meshcore:CONTACT_LIST_INCOMPLETE: timeout", returncode=0)
+        return super().__call__(args, **kw)
+radio = Unread(full())
+put, removed, why = gn.put_back(row, lambda args: radio(args))
+ok("the list couldn't be read: nobody is removed, and it says that - not 'only favorites and repeaters'", not put and removed is None
+   and "couldn't be read" in why and "only favorites" not in why and len(radio.contacts) == 4, why)
+with mock.patch.object(ea, "execute_mesh_command", Unread(full())), mock.patch.object(ea, "CONNECTION_ARGS", ["-s", "COMX"]):
+    try: gn.sync(store, 0, False); ok("...the regular read of the radio stops there: favorites and the 'on radio' marks stay", False)
+    except RuntimeError as e: ok("...the regular read of the radio stops there: favorites and the 'on radio' marks stay", "in time" in str(e), str(e))
+with mock.patch.object(ea, "execute_mesh_command", FullRadio({})), mock.patch.object(ea, "CONNECTION_ARGS", ["-s", "COMX"]):
+    ok("a radio that really has no contacts is still read as empty", gn.fetch_radio_contacts() == {})
+
+import asyncio, logging
+import gui_contactwait as cw
+if cw.ContactCommands is not None:                         # the library is installed: its 5 s become WAIT, on every read
+    asked, noted = [], []
+    class Cmds(cw.ContactCommands):
+        def __init__(self, ev): self.ev = ev
+        async def _mcirc_original_get_contacts(self, lastmod=0, timeout=5): asked.append((lastmod, timeout)); return self.ev
+    log = logging.Handler(); log.emit = lambda r: noted.append(r.getMessage()); cw.logger.addHandler(log)
+    asyncio.run(Cmds(SimpleNamespace(type=cw.EventType.CONTACTS, payload={})).get_contacts(lastmod=7))
+    ok("a contact read waits up to 20 s instead of 5, the rest unchanged", asked == [(7, 20)] and not noted, (asked, noted))
+    asyncio.run(Cmds(SimpleNamespace(type=cw.EventType.ERROR, payload="timeout")).get_contacts())
+    ok("...and one that didn't arrive is marked", any(cw.INCOMPLETE in n for n in noted) and cw.INCOMPLETE == gn.INCOMPLETE, noted)
+src = {f: open(os.path.join(ROOT, f), encoding="utf-8").read() for f in ("gui_meshcli.py", "gui_advert_proc.py")}
+ok("meshcli and the listener both use it", all("import gui_contactwait" in s for s in src.values()))
+
 # ---- the main node: a private message goes out after making room
 import mcIRC
 def run_now(fn, done):                                     # as mcIRC's own: the result, or the exception, goes to done()

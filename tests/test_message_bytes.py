@@ -9,7 +9,7 @@ import aa_sources
 import gui_lang
 import meshbot_common as mc
 
-fails = []
+fails = []                                                  # 126 bytes: the radio's 160, less the longest node name (31), ': ' and a spare
 def ok(label, cond, detail=""):
     print(f"[{'PASS' if cond else 'FAIL'}] {label}" + (f" - {ascii(detail)}" if detail and not cond else ""))
     if not cond: fails.append(label)
@@ -20,12 +20,18 @@ ok("all five bots ship the same helper", all(filecmp.cmp(f"packages/{b}/meshbot_
 plain = "Hope: " + " ".join(["fourteen"] * 11) + " | " + " ".join(["second"] * 12)
 ok("plain English is cut where it always was", mc.split_message(plain) == plain.split(" | "), mc.split_message(plain))
 accents = " ".join(["éééé"] * 40)
-ok("accented words: every part fits, no word lost", all(size(p) <= 115 for p in mc.split_message(accents, max_parts=9)) and
+ok("accented words: every part fits, no word lost", all(size(p) <= 126 for p in mc.split_message(accents, max_parts=9)) and
    " ".join(mc.split_message(accents, max_parts=9)) == accents)
-ok("one long run of emoji: cut to fit, never through a character", size(mc.split_message("🐬" * 60)[0]) <= 115 and set(mc.split_message("🐬" * 60)[0]) == {"🐬"})
+ok("one long run of emoji: cut to fit, never through a character", size(mc.split_message("🐬" * 60)[0]) <= 126 and set(mc.split_message("🐬" * 60)[0]) == {"🐬"})
 cut = mc.split_message(accents, max_parts=1)
-ok("too long for the messages allowed: '…' at the end, and it still fits", len(cut) == 1 and cut[0].endswith("…") and size(cut[0]) <= 115, cut)
+ok("too long for the messages allowed: '…' at the end, and it still fits", len(cut) == 1 and cut[0].endswith("…") and size(cut[0]) <= 126, cut)
 ok("the '@name: ' in front is counted in bytes too", mc.name_room({"nick": "Zoé🐬"}) == size("Zoé🐬") + 5)
+
+import importlib.util
+spec = importlib.util.spec_from_file_location("t_cmds", os.path.join(ROOT, "packages", "mesh_bot", "meshbot_cmds.py"))
+cmds = importlib.util.module_from_spec(spec); spec.loader.exec_module(cmds)
+one = [mc.split_message(cmds.greeting_for("Public One", g, "Public"), limit=115 - mc.name_room({"nick": "Public One"}), max_parts=2) for g in cmds.DEFAULT_GREETINGS]
+ok("each default greeting is still one message (their symbols take a few bytes more)", all(len(p) == 1 for p in one), one)
 
 class Api:                                                  # collects what would be sent, as mcIRC sends it: '@[name]: ' in front, translated once more
     def __init__(self): self.sent = []
@@ -38,7 +44,7 @@ for code in ("fr", "es", "de", "pt"):
     gui_lang.set_mesh(code)
     for text in (hf, wx):
         api = Api(); mc.send_parts(api, {"nick": "Zoé Très-Long 🐬", "channel": "#x"}, text, label=True)
-        ok(f"{code}: translated answers fit with the name in front", api.sent and all(size(s) <= 115 for s in api.sent), [size(s) for s in api.sent])
+        ok(f"{code}: translated answers fit with the name in front", api.sent and all(size(s) <= 126 for s in api.sent), [size(s) for s in api.sent])
         ok(f"{code}: translating twice changes nothing more", gui_lang.mesh(gui_lang.mesh(text)) == gui_lang.mesh(text))
 gui_lang.set_mesh("en")
 fr = "AVERTISSEMENT de tempête hivernale en vigueur pour Québec, Lévis et l'Île-d'Orléans : visibilité réduite, poudrerie élevée, routes glacées"
